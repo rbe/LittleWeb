@@ -5,9 +5,6 @@ module HTTP
   # Helper for HTTP responses
   class HttpResponse
     require 'cgi'
-    require 'securerandom'
-
-    CSP_NONCE = "nonce-#{SecureRandom.alphanumeric}".freeze
 
     # Standard HTTP response headers
     STD_HEADERS = {
@@ -16,14 +13,19 @@ module HTTP
       'type' => 'text/plain',
       'charset' => 'UTF-8',
       'connection' => 'close',
-      'content-filter-policy' => "default-src 'none';" \
-        " script-src 'self' '#{CSP_NONCE}';" \
+      # Rendered documents and inline SVG need inline styles
+      'content-security-policy' => "default-src 'none';" \
+        " script-src 'self';" \
         " connect-src 'self';" \
         " img-src 'self' data:;" \
-        " style-src 'self' '#{CSP_NONCE}';" \
+        " style-src 'self' 'unsafe-inline';" \
         " font-src 'self';" \
-        " base-uri 'self';"\
-        " form-action 'self'"
+        " base-uri 'self';" \
+        " form-action 'self';" \
+        " frame-ancestors 'none'",
+      'x-content-type-options' => 'nosniff',
+      # Access links have the token in their URL
+      'referrer-policy' => 'no-referrer'
     }.freeze
 
     attr_accessor :response_written
@@ -67,12 +69,12 @@ module HTTP
       @response_written = true
     end
 
-    # Send HTTP 403 Forbidden
+    # Send HTTP 403 Forbidden, user stays authenticated
     # @param [String] message
     def forbidden(message = '')
       raise 'Response already written' if @response_written
 
-      headers = STD_HEADERS.merge('status' => 403, 'cookie' => reset_cookies)
+      headers = STD_HEADERS.merge('status' => 403)
       @cgi.out(headers) { message.to_s }
       @response_written = true
     end
@@ -121,13 +123,14 @@ module HTTP
       # @param [String] name Cookie name
       # @param [String] value Cookie value
       # @param [Hash] std Cookie value
+      # @return [String] CGI::Cookie does not know SameSite
       def create_cookie(name, value, std = {})
         values = std.merge({
                              'name' => name,
                              'path' => '/',
                              'value' => value
                            })
-        CGI::Cookie.new(values)
+        "#{CGI::Cookie.new(values)}; SameSite=Lax"
       end
     end
   end

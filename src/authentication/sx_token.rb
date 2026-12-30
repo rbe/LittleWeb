@@ -6,6 +6,7 @@ module Authentication
   # user,url,expires -> base64
   class SxToken
     require 'base64'
+    require 'openssl'
     require_relative '../crypto/hash_generator'
     require_relative 'constants'
 
@@ -18,36 +19,23 @@ module Authentication
       @user = user
       @url = url
       @expires = expires
-      to_hash
+      sign
       self
     end
 
     # @param [String] token Base64 encoded string: user,url,expires
     def from_s(token)
-      decoded = Base64.urlsafe_decode64(token).split(',')
-      @user = decoded[0]
-      @url = decoded[1]
-      @expires = Time.at(decoded[2].to_i)
-      to_hash
+      # SQLite would treat a binary string as BLOB
+      decoded = Base64.urlsafe_decode64(token).force_encoding('UTF-8').split(',')
+      raise ArgumentError, 'Malformed token' unless decoded.length == 3
+
+      @user, @url, expires = decoded
+      @expires = Time.at(expires.to_i)
+      sign
       self
     rescue ArgumentError
       reset
       self
-    end
-
-    # @param [CGI::Cookie] cookie
-    def from_cookie(cookie)
-      value = cookie.value.to_s.split(';')[0].split('=')[1]
-      from_s value
-    end
-
-    # @param [String] cookie_value
-    def from_cookie_value(cookie_value)
-      from_s cookie_value
-    end
-
-    def to_hash
-      @hash = Crypto::HashGenerator.new.make_md5 "#{user}#{url}#{expires.to_i}"
     end
 
     def to_base64(str)
@@ -65,12 +53,11 @@ module Authentication
         'path' => '/',
         'expires' => Time.now + Constants::EXPIRE_IN_SECONDS,
         'secure' => request.request_scheme == 'https',
-        'httponly' => true,
-        'samesite' => 'strict'
+        'httponly' => true
       }
       [
         HTTP::HttpResponse.create_cookie('sx_token', to_s, std),
-        HTTP::HttpResponse.create_cookie('sx_hash', to_hash, std)
+        HTTP::HttpResponse.create_cookie('sx_hash', hash, std)
       ]
     end
 
@@ -78,18 +65,16 @@ module Authentication
       Time.now >= @expires
     end
 
-    # @param [String] url
-    def valid?(url)
-      # TODO: Sanitize URL
-      Time.now < @expires unless @user.nil? || url.nil? || @expires.nil?
-    end
-
     # @param [String] other
     def ===(other)
-      other.instance_of?(String) && @hash.eql?(other)
+      other.instance_of?(String) && !@hash.nil? && OpenSSL.secure_compare(@hash, other)
     end
 
     private
+
+    def sign
+      @hash = Crypto::HashGenerator.new.make_hmac to_s
+    end
 
     def reset
       @user = nil
@@ -99,17 +84,12 @@ module Authentication
     end
 
     class << self
-      def test
-        user = 'ralf@bensmann.com'
-        url = '/Gallimaufry/IJOS-Stellenportal'
-        expires = Time.at(1_673_972_509)
-        t = Authentication::SxToken.new.with user, url, expires
-        # TODO: p t.access? user, "#{url}/IJOS-Stellenportal.adoc"
-        h = 'iFCPtcop0xvSF_CcDmwSyg'
-        p t === h
-        p t.hash == h
-        p t.hash.eql? h
-        p t.hash.eql? h
+      # @param [String] token
+      # @param [String] hash
+      # @return [SxToken, nil] Token only if it is authentic and has not expired
+      def verify(token, hash)
+        sx_token = new.from_s token.to_s
+        sx_token if sx_token === hash && !sx_token.timed_out?
       end
     end
   end

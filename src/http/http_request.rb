@@ -9,16 +9,14 @@ module HTTP
     include AARequest
 
     attr_reader :request_scheme, :http_host, :request_method,
-                :request_uri, :original_request_uri,
-                :query_string
+                :request_uri, :original_request_uri
 
     def initialize(cgi)
       @cgi = cgi
       @request_scheme = ENV['REQUEST_SCHEME'].strip
       @http_host = ENV['HTTP_HOST'].strip
       @request_method = ENV['REQUEST_METHOD'].strip
-      @request_uri = sanitize ENV['REQUEST_URI'].strip, ['?']
-      @query_string = sanitize ENV['QUERY_STRING'], ['&']
+      @request_uri = canonical_path ENV['REQUEST_URI']
       @extra = {}
     end
 
@@ -78,14 +76,19 @@ module HTTP
 
     private
 
+    # Filters, dispatcher and controllers must all see the same path: without query string and '..'
+    # @param [String] uri
+    def canonical_path(uri)
+      path = sanitize uri.strip.split('?', 2)[0]
+      canonical = File.expand_path "/#{path}".squeeze('/')
+      path.end_with?('/') && canonical != '/' ? "#{canonical}/" : canonical
+    end
+
     # @param [String] str
-    # @param [Array] extra_chars
-    def sanitize(str, extra_chars = [])
+    def sanitize(str)
       return '' unless str
 
-      ords = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+-,.-_=/@'.chars.map(&:ord)
-      extra_ords = extra_chars.map(&:ord)
-      str.codepoints.filter { |e| ords.include?(e) || extra_ords.include?(e) }.map(&:chr).join('')
+      str.delete '^a-zA-Z0-9+,._=/@-'
     end
 
     class << self

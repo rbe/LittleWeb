@@ -14,7 +14,7 @@ module SecureAccess
       def process
         case @request.request_method
         when 'GET'
-          process_http_get
+          render_registration_form
         when 'POST'
           process_http_post
         else
@@ -24,19 +24,13 @@ module SecureAccess
 
       private
 
-      def process_http_get
-        if @request.query_value?('user')
-          render_qrcode_form
-        else
-          render_registration_form
-        end
-      end
-
       def process_http_post
         if @request.query_value?('user', 'otp_code')
           process_qrcode_form
         elsif @request.query_value?('user')
           render_qrcode_form
+        else
+          @response.bad_request
         end
       end
 
@@ -51,6 +45,11 @@ module SecureAccess
       def render_qrcode_form
         user = @request.query_value 'user'
         qrcode = Authentication::TOTP.new.generate_qrcode user
+        unless qrcode
+          add_message 'User is already registered'
+          return render_registration_form
+        end
+
         otp_svg = Base64.strict_encode64 qrcode
         bindings = {
           __csrf_token: HTTP::CsrfToken.new,

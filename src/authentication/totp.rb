@@ -10,34 +10,37 @@ module Authentication
     require 'rqrcode'
     require_relative '../database/simple_db'
 
+    # Start (or restart) a registration, always with a new secret: a secret is shown only once,
+    # and never again after the registration has been completed.
     # => 'otpauth://totp/OTP_ISSUER:USER?secret=base32secret3232&issuer=OTP_ISSUER'
     # @param [String] user
+    # @return [String, nil] SVG, nil if the user is already registered
     def generate_qrcode(user)
-      secret = lookup_or_generate_secret(user)
-      make_qrcode(secret, user)
+      secret = ROTP::Base32.random
+      changes = Database::SimpleDb.update 'INSERT INTO otp (user, secret) VALUES (?, ?)' \
+                                          ' ON CONFLICT (user) DO UPDATE SET secret = excluded.secret' \
+                                          ' WHERE validated_at IS NULL',
+                                          [user, secret]
+      make_qrcode(secret, user) if changes == 1
     end
 
     # @param [String] user
     # @param [String] otp
     def verify_first_time(user, otp)
-      return false unless verify user, otp
+      secret = lookup_secret user, validated: false
+      return false unless otp_valid? secret, otp
 
-      Database::SimpleDb.execute 'UPDATE otp' \
-                                 " SET validated_at = datetime('now', 'localtime')" \
-                                 " WHERE user = '#{user}'",
-                                 single_tx: true
-      true
+      changes = Database::SimpleDb.update 'UPDATE otp' \
+                                          " SET validated_at = datetime('now', 'localtime')" \
+                                          ' WHERE user = ? AND secret = ? AND validated_at IS NULL',
+                                          [user, secret]
+      changes == 1
     end
 
     # @param [String] user
     # @param [String] otp
     def verify(user, otp)
-      secs30 = (Time.now - 30).to_i
-      secret = lookup_secret user
-      return unless secret
-
-      totp = ROTP::TOTP.new(secret, issuer: Constants::OTP_ISSUER)
-      !totp.verify(otp.to_s, after: secs30).nil?
+      otp_valid? lookup_secret(user, validated: true), otp
     end
 
     private
@@ -55,27 +58,21 @@ module Authentication
       )
     end
 
-    def lookup_or_generate_secret(user)
-      secret = lookup_secret user
-      if secret.nil?
-        secret = ROTP::Base32.random
-        Database::SimpleDb.execute 'INSERT INTO otp (user, secret)' \
-                                   " VALUES ('#{user}', '#{secret}')",
-                                   single_tx: true
-      end
-      secret
+    def otp_valid?(secret, otp)
+      return false unless secret
+
+      totp = ROTP::TOTP.new(secret, issuer: Constants::OTP_ISSUER)
+      !totp.verify(otp.to_s, after: Time.now.to_i - 30).nil?
     end
 
     # @param [String] user
+    # @param [Boolean] validated Has the registration been completed?
     # @return [String] secret
-    def lookup_secret(user)
-      results = Database::SimpleDb.execute 'SELECT secret' \
-                                           ' FROM otp' \
-                                           " WHERE user = '#{user}'"
-      return unless results&.length&.positive?
-
-      row = results[0]
-      row['secret'] if row
+    def lookup_secret(user, validated:)
+      results = Database::SimpleDb.execute 'SELECT secret FROM otp' \
+                                           " WHERE user = ? AND validated_at IS #{'NOT ' if validated}NULL",
+                                           [user]
+      results.first&.fetch('secret')
     end
 
     class << self

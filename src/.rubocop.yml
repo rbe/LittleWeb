@@ -1,3 +1,7 @@
 Lint/MissingSuper:
   Exclude:
     - 'secure_access/filter/*'
+
+AllCops:
+  TargetRubyVersion: 3.4
+  SuggestExtensions: false

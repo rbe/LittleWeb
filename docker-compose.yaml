@@ -7,7 +7,7 @@ services:
     networks:
       - backend
     ports:
-      - "8025:8025"
+      - "127.0.0.1:8025:8025"
   kroki:
     image: yuzutech/kroki:latest
     restart: "no"
@@ -29,6 +29,7 @@ services:
       - TZ=Europe/Berlin
       - GM_URL_PREFIX=/Gallimaufry
       - GM_DB_FILE=/db/secure_access.db
+      - GM_PUBLIC_URL=http://localhost:8080
       - GM_BASE_DIR=/data
       - GM_OTP_ISSUER=example.com
       - GM_EMAIL_HOST_FQDN=mailhog

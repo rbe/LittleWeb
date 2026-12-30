@@ -17,9 +17,8 @@ module SecureAccess
           @response.bad_request 'No token'
           return false
         end
-        token = Authentication::SxToken.new.from_s @request.query_value 'token'
-        hash = @request.query_value 'hash'
-        unless token === hash
+        @token = Authentication::SxToken.verify @request.query_value('token'), @request.query_value('hash')
+        unless @token
           @response.bad_request 'Invalid token'
           return false
         end
@@ -40,27 +39,21 @@ module SecureAccess
       private
 
       def render_otp_form
-        token = Authentication::SxToken.new.from_s @request.query_value 'token'
-        hash = @request.query_value 'hash'
         bindings = {
           '__csrf_token': HTTP::CsrfToken.new,
-          token:,
-          hash:,
+          token: @token,
+          hash: @token.hash,
           message: messages_as_html
         }
         render_view 'controller/views/exchange_form.slim', bindings
       end
 
       def process_exchange_with_otp_code
-        ok = Authentication::TOTP.new.verify @request.query_value('user'),
-                                             @request.query_value('otp_code')
-        return @response.bad_request "Bad OTP: #{@request.query_value('user')}:#{@request.query_value('otp_code')}" unless ok
+        # The token's user, not a user sent with the form
+        ok = Authentication::TOTP.new.verify @token.user, @request.query_value('otp_code')
+        return @response.bad_request 'Bad OTP' unless ok
 
-        hash = @request.query_value 'hash'
-        token = Authentication::SxToken.new.from_s @request.query_value 'token'
-        unless token === hash && @response.redirect(token.url, token.bake_cookies(@request))
-          @response.bad_request 'Something went wrong'
-        end
+        @response.redirect @token.url, @token.bake_cookies(@request)
       end
     end
   end

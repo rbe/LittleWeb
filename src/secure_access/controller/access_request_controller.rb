@@ -12,6 +12,7 @@ module SecureAccess
       require 'mail'
       require_relative '../../http/csrf_token'
       require_relative '../../authentication/sx_token'
+      require_relative '../access_list'
       require_relative 'constants'
 
       def initialize(request, response)
@@ -63,10 +64,9 @@ module SecureAccess
         token = create_sx_token
         return @response.forbidden messages_as_html unless token
 
-        user = validate_user
-        url = validate_url
-        html = access_granted_email url, token
-        send_mail_and_response user, url, html
+        # Same response in any case, do not tell who has access
+        send_mail token.user, token.url, access_granted_email(token) if AccessList.access?(token.user, token.url)
+        render_view 'controller/views/access_mail_sent.slim'
       end
 
       def create_sx_token
@@ -79,7 +79,7 @@ module SecureAccess
 
       def validate_url
         url = @request.query_value 'url'
-        unless url =~ %r{[A-Za-z0-9./]+}
+        unless url =~ %r{\A#{Regexp.escape Constants::URL_PREFIX}/[A-Za-z0-9+\-._=/@]*\z}
           add_message 'Invalid URL'
           return ''
         end
@@ -95,25 +95,10 @@ module SecureAccess
         user
       end
 
-      # @param [String] url
       # @param [SxToken] token
-      def access_granted_email(url, token)
-        exchange_link = lambda do |t|
-          "#{@request.request_scheme}://#{@request.http_host}#{Constants::URL_PREFIX}" \
-          "/sx/exchange?token=#{t}&hash=#{t.to_hash}"
-        end
-        template = Slim::Template.new 'controller/emails/token_exchange.slim'
-        template.render(self, { url:, link: exchange_link.call(token), token: })
-      end
-
-      # @param [String] user
-      # @param [String] url
-      # @param [String] text
-      def send_mail_and_response(user, url, text)
-        send_mail user, url.to_s, text
-        template = Slim::Template.new 'controller/views/access_mail_sent.slim'
-        html = template.render(self, {})
-        @response.success html
+      def access_granted_email(token)
+        link = "#{Constants::PUBLIC_URL}#{Constants::URL_PREFIX}/sx/exchange?token=#{token}&hash=#{token.hash}"
+        render_template 'controller/emails/token_exchange.slim', { url: token.url, link:, token: }
       end
 
       # @param [String] to_address

@@ -15,24 +15,7 @@ module AARequest
     @extra[:hash] = hash
   end
 
-  def unauthenticate
-    @extra.delete :token
-    @extra.delete :hash
-  end
-
   def authenticated?
     @extra.key?(:token) && @extra.key?(:hash)
-  end
-
-  def authorize
-    @extra[:authorized] = true
-  end
-
-  def unauthorize
-    @extra.delete :authorized
-  end
-
-  def authorized?
-    @extra.key? :authorized
   end
 end

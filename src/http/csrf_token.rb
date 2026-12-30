@@ -8,50 +8,27 @@ module HTTP
     require 'digest'
     require_relative '../database/simple_db'
 
-    def initialize(token = nil)
-      unless token
-        token = CsrfToken.generate_token
-        @token = token if insert_token_db(token)
-      end
-      @token = token
-    end
-
-    def valid?
-      results = Database::SimpleDb.execute 'SELECT csrf' \
-                                           ' FROM csrf_token' \
-                                           " WHERE csrf = \"#{@token}\""
-      return false unless results
-
-      if results.length == 1
-        Database::SimpleDb.execute 'DELETE FROM csrf_token' \
-                                   " WHERE csrf = \"#{@token}\""
-        true
-      else
-        false
-      end
-    ensure
-      cleanup
+    def initialize
+      @token = CsrfToken.generate_token
+      Database::SimpleDb.execute "DELETE FROM csrf_token WHERE valid_until < datetime('now', 'localtime')"
+      Database::SimpleDb.execute 'INSERT INTO csrf_token (csrf) VALUES (?)', [@token]
     end
 
     def to_s
-      @token ? @token.to_s : ''
-    end
-
-    private
-
-    def insert_token_db(token)
-      Database::SimpleDb.execute 'INSERT INTO csrf_token (csrf)' \
-                                 " VALUES (\"#{token}\")"
-    ensure
-      cleanup
-    end
-
-    def cleanup
-      Database::SimpleDb.execute 'DELETE FROM csrf_token' \
-                                 " WHERE valid_until < datetime('now', 'localtime', '+5 minutes')"
+      @token
     end
 
     class << self
+      # A token can be used only once
+      # @param [String, nil] value
+      # @return [Boolean] Was the token valid?
+      def consume(value)
+        changes = Database::SimpleDb.update 'DELETE FROM csrf_token' \
+                                            " WHERE csrf = ? AND valid_until >= datetime('now', 'localtime')",
+                                            [value]
+        changes == 1
+      end
+
       def generate_token
         Digest::SHA2.new(256).base64digest SecureRandom.alphanumeric
       end
