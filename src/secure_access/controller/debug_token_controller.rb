@@ -1,22 +1,15 @@
 # frozen_string_literal: true
 
-# sx: Secure Access
-module SecureAccess
-  # Controller
-  module Controller
-    require_relative '../../http/controller'
+require_relative 'base_controller'
 
-    # Show token
-    class DebugTokenController < HTTP::Controller
-      def process
-        token = @request[:token]
-        add_message 'No sx_token' unless token
-        bindings = {
-          token:,
-          file: @request.request_uri,
-          message: @messages.join('<br/>')
-        }
-        render_view 'controller/views/debug_token.slim', bindings
+module SecureAccess
+  module Controller
+    # Show who is logged in, and for how long
+    class DebugTokenController < BaseController
+      private
+
+      def get
+        render_view 'debug_token', title: 'Debug Token', token: @request.token
       end
     end
   end

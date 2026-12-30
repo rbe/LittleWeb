@@ -2,17 +2,8 @@ GEM
   remote: https://rubygems.org/
   specs:
     asciidoctor (2.0.18)
-    asciidoctor-diagram (2.2.3)
-      asciidoctor (>= 1.5.7, < 3.x)
-      asciidoctor-diagram-ditaamini (~> 1.0)
-      asciidoctor-diagram-plantuml (~> 1.2021)
-      rexml
-    asciidoctor-diagram-ditaamini (1.0.3)
-    asciidoctor-diagram-plantuml (1.2022.14)
     asciidoctor-kroki (0.7.0)
       asciidoctor (~> 2.0)
-    asciidoctor-plantuml (0.1.1)
-      asciidoctor (>= 2.0.17, < 3.0.0)
     ast (2.4.2)
     base64 (0.3.0)
     chunky_png (1.4.0)
@@ -50,7 +41,6 @@ GEM
     racc (1.8.1)
     rainbow (3.1.1)
     regexp_parser (2.14.0)
-    rexml (3.5.3)
     rotp (6.4.0)
     rqrcode (2.1.2)
       chunky_png (~> 1.0)
@@ -82,7 +72,6 @@ GEM
     tilt (2.0.11)
     timeout (0.3.1)
     unicode-display_width (2.4.2)
-    webrick (1.9.2)
 
 PLATFORMS
   x86_64-darwin-22
@@ -90,9 +79,7 @@ PLATFORMS
 
 DEPENDENCIES
   asciidoctor
-  asciidoctor-diagram
   asciidoctor-kroki
-  asciidoctor-plantuml
   base64
   mail
   minitest
@@ -101,8 +88,6 @@ DEPENDENCIES
   rubocop
   slim
   sqlite3
-  tilt
-  webrick
 
 BUNDLED WITH
    2.6.9

@@ -2,12 +2,8 @@
 
 source 'https://rubygems.org'
 
-git_source(:github) { |repo_name| "https://github.com/#{repo_name}" }
-
 gem 'asciidoctor'
-gem 'asciidoctor-diagram'
 gem 'asciidoctor-kroki'
-gem 'asciidoctor-plantuml'
 gem 'base64'
 gem 'mail'
 gem 'minitest', group: 'development', require: false
@@ -16,5 +12,3 @@ gem 'rqrcode'
 gem 'rubocop', group: 'development', require: false
 gem 'slim'
 gem 'sqlite3'
-gem 'tilt'
-gem 'webrick', group: 'development', require: false

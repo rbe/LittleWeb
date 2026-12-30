@@ -34,7 +34,7 @@ http {
     ' limit_req_status=$limit_req_status'
     ' remote_addr=$remote_addr/$http_x_forwarded_for'
     ' http_host=$http_host'
-    ' request=$request'
+    ' request=$request_method $uri' # no query string, access links contain a token
     ' script=$document_root$fastcgi_script_name'
     ' upstream_addr=$upstream_addr'
     ' upstream_status=$upstream_status'

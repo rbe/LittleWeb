@@ -1,18 +1,16 @@
 # frozen_string_literal: true
 
-# sx: Secure Access
+require_relative '../../http/csrf_token'
+
 module SecureAccess
-  # HTTP request filter chain
   module HttpFilter
-    # Validate CSRF token (when is given in request)
-    # There's no HTTP POST without a CSRF token
-    class CsrfTokenFilter
-      def filter(request, response, chain)
-        if request.query_value?('__csrf_token') || request.http_post?
-          valid = HTTP::CsrfToken.consume request.query_value('__csrf_token')
-          response.bad_request 'CSRF token invalid' unless valid
-        end
-        chain.filter(request, response)
+    # There's no HTTP POST from other sites or without a CSRF token
+    module CsrfTokenFilter
+      def self.call(request, response)
+        return unless request.post?
+        return if !request.cross_site? && HTTP::CsrfToken.consume(request.param('__csrf_token'))
+
+        response.bad_request 'CSRF token invalid'
       end
     end
   end

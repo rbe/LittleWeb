@@ -1,117 +1,44 @@
 # frozen_string_literal: true
 
-# sx: Secure Access
+require_relative '../../authentication/sx_token'
+require_relative '../../http/http_request'
+require_relative '../access_list'
+require_relative 'base_controller'
+
 module SecureAccess
-  # Controller
   module Controller
-    require_relative '../../http/controller'
-
-    # Secure link request use case
-    class AccessRequestController < HTTP::Controller
-      require 'slim'
-      require 'mail'
-      require_relative '../../http/csrf_token'
-      require_relative '../../authentication/sx_token'
-      require_relative '../access_list'
-      require_relative 'constants'
-
-      def initialize(request, response)
-        super(request, response)
-        @mail = Mail.new do
-          delivery_method :smtp,
-                          address: Constants::EMAIL_HOST_FQDN,
-                          port: Constants::EMAIL_HOST_PORT,
-                          domain: Constants::EMAIL_FROM_DOMAIN,
-                          user_name: Constants::EMAIL_FROM,
-                          password: Constants::EMAIL_PASSWORD
-          from Constants::EMAIL_FROM
-        end
-      end
-
-      def processable?
-        true
-        # TODO ???
-        #return true if @request.query_value? 'user'
-        #
-        #@response.redirect '/Gallimaufry/'
-        #false
-      end
-
-      def process
-        case @request.request_method
-        when 'GET'
-          render_token_request_form
-        when 'POST'
-          process_token_request
-        else
-          @response.method_not_allowed
-        end
-      end
-
+    # Request access to a document: users with access get an email with a link
+    class AccessRequestController < BaseController
       private
 
-      # Show form to request access
-      def render_token_request_form
-        bindings = {
-          '__csrf_token': HTTP::CsrfToken.new,
-          url: @request.original_request_uri,
-          message: messages_as_html
-        }
-        render_view 'controller/views/access_request_form.slim', bindings
+      def get
+        return @response.bad_request 'Invalid URL' unless url_param
+
+        render_view 'access_request_form', title: 'Access Request', url: url_param
       end
 
-      def process_token_request
-        token = create_sx_token
-        return @response.forbidden messages_as_html unless token
+      def post
+        user = user_param
+        url = url_param
+        return @response.bad_request 'Invalid user or URL' unless user && url
 
-        # Same response in any case, do not tell who has access
-        send_mail token.user, token.url, access_granted_email(token) if AccessList.access?(token.user, token.url)
-        render_view 'controller/views/access_mail_sent.slim'
+        # Same page in any case, do not tell who has access
+        send_link user, url if AccessList.access? user, url
+        render_view 'access_mail_sent', title: 'Access Request'
       end
 
-      def create_sx_token
-        user = validate_user
-        url = validate_url
-        return if user.nil_or_empty? || url.nil_or_empty?
-
-        Authentication::SxToken.new.with user, url
+      # @return [String, nil] URL inside of this application, never redirect to other hosts
+      def url_param
+        url = @request.param('url')&.slice(HTTP::HttpRequest::PATH)
+        url if url&.start_with? url_for('')
       end
 
-      def validate_url
-        url = @request.query_value 'url'
-        unless url =~ %r{\A#{Regexp.escape Constants::URL_PREFIX}/[A-Za-z0-9+\-._=/@]*\z}
-          add_message 'Invalid URL'
-          return ''
-        end
-        url
-      end
-
-      def validate_user
-        user = @request.query_value 'user'
-        unless user =~ URI::MailTo::EMAIL_REGEXP
-          add_message 'Invalid user'
-          return ''
-        end
-        user
-      end
-
-      # @param [SxToken] token
-      def access_granted_email(token)
-        link = "#{Constants::PUBLIC_URL}#{Constants::URL_PREFIX}/sx/exchange?token=#{token}&hash=#{token.hash}"
-        render_template 'controller/emails/token_exchange.slim', { url: token.url, link:, token: }
-      end
-
-      # @param [String] to_address
-      # @param [String] url
-      # @param [String] html
-      def send_mail(to_address, url, html)
-        @mail.to to_address
-        @mail.subject "Access to #{url}"
-        @mail.html_part do
-          content_type 'text/html; charset=UTF-8'
-          body html
-        end
-        @mail.deliver
+      def send_link(user, url)
+        # The form does not need the slow mail gem
+        require_relative '../access_mail'
+        token = Authentication::SxToken.issue 'link', user, url
+        link = "#{Config::PUBLIC_URL}#{url_for 'exchange'}?token=#{token}"
+        AccessMail.deliver user, "Access to #{url}", render_template('emails/token_exchange', token:, link:)
       end
     end
   end

@@ -2,35 +2,47 @@
 # frozen_string_literal: true
 
 require 'bundler/setup'
+require 'cgi'
+require_relative '../http/http_request'
+require_relative '../http/http_response'
+require_relative 'filter/routing_filter'
+require_relative 'filter/honeypot_filter'
+require_relative 'filter/csrf_token_filter'
+require_relative 'filter/authentication_filter'
+require_relative 'filter/authorization_filter'
 
 # sx: Secure Access
 module SecureAccess
-  require_relative '../http/filter_chain'
-  require_relative 'filter/honeypot_filter'
-  require_relative 'filter/csrf_token_filter'
-  require_relative 'filter/authentication_filter'
-  require_relative 'filter/authorization_filter'
-  require_relative 'dispatcher/front_dispatcher'
+  # Every request passes all filters in this order. The first one that writes a response ends it.
+  FILTERS = [
+    HttpFilter::RoutingFilter,
+    HttpFilter::HoneypotFilter,
+    HttpFilter::CsrfTokenFilter,
+    HttpFilter::AuthenticationFilter,
+    HttpFilter::AuthorizationFilter
+  ].freeze
 
-  @http_filter_chain = [
-    HttpFilter::HoneypotFilter.new,
-    HttpFilter::CsrfTokenFilter.new,
-    HttpFilter::AuthenticationFilter.new,
-    HttpFilter::AuthorizationFilter.new
-  ]
+  class << self
+    def run
+      # The block keeps CGI from raising an error for invalid encodings, HttpRequest checks them
+      cgi = CGI.new { |_name, _value| nil }
+      response = HTTP::HttpResponse.new cgi
+      process HTTP::HttpRequest.new(cgi), response
+    rescue StandardError => e
+      warn e.full_message(highlight: false)
+      response.server_error unless response.nil? || response.written?
+    end
 
-  def run
-    cgi = CGI.new 'html5'
-    request = HTTP::HttpRequest.new(cgi)
-    response = HTTP::HttpResponse.new(cgi)
-    HTTP::FilterChain.new(@http_filter_chain).filter(request, response)
-    Dispatcher::FrontDispatcher.new(request, response).dispatch unless response.response_written
-  rescue StandardError => e
-    warn e.full_message(highlight: false)
-    response&.server_error 'Internal server error' unless response&.response_written
+    private
+
+    def process(request, response)
+      answered = FILTERS.any? do |filter|
+        filter.call request, response
+        response.written?
+      end
+      request.route.controller.new(request, response).process unless answered
+    end
   end
-
-  module_function :run
 end
 
 SecureAccess.run
