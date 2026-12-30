@@ -20,7 +20,15 @@ http {
     #tcp_nodelay on;
     keepalive_timeout 65;
 
-    client_max_body_size 128m;
+    client_max_body_size 1m;
+
+    # All forms (registration, access request, OTP) use POST
+    map $request_method $limit_post_key {
+        default "";
+        POST $binary_remote_addr;
+    }
+    limit_req_zone $limit_post_key zone=post:10m rate=10r/m;
+    limit_req_status 429;
 
     log_format main '[$time_iso8601 $msec]'
     ' limit_req_status=$limit_req_status'
@@ -79,11 +87,13 @@ http {
             root /data;
             access_log /proc/self/fd/1 main;
             error_log /proc/self/fd/2 notice;
+            limit_req zone=post burst=5 nodelay;
             #fastcgi_pass unix:/var/run/fcgiwrap.socket;
             fastcgi_pass ruby-fcgiwrap:9000;
             include /etc/nginx/fastcgi_params;
             fastcgi_param DOCUMENT_ROOT /home/rbe/cgi-bin/src;
             fastcgi_param SCRIPT_NAME /secure_access/secure_access.rb;
+            fastcgi_param HTTP_PROXY "";
             #fastcgi_param REQUEST_SCHEME https;
             #fastcgi_param HTTP_HOST bensmann.com;
         }

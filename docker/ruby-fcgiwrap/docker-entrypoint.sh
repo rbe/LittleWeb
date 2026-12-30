@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-RUBY_VERSION="3.2.0"
+RUBY_VERSION="3.4.13"
 RUBY_BASE="/home"
 
 set -o nounset

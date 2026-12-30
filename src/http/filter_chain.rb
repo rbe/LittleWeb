@@ -13,7 +13,7 @@ module HTTP
 
     # @return [Array] HTTP request and response
     def filter(request, response)
-      unless @chain.empty?
+      unless @chain.empty? || response.response_written
         @index = @index.next
         @chain[@index]&.filter(request, response, self)
       end

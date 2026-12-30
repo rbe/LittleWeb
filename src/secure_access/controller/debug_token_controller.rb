@@ -14,7 +14,6 @@ module SecureAccess
         bindings = {
           token:,
           file: @request.request_uri,
-          request: ENV.inspect,
           message: @messages.join('<br/>')
         }
         render_view 'controller/views/debug_token.slim', bindings

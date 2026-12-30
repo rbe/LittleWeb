@@ -5,9 +5,11 @@ require 'bundler/setup'
 
 # Initialize database
 module FcgiInit
+  require_relative '../crypto/hash_generator'
   require_relative '../database/simple_db'
 
   def run
+    Crypto::HashGenerator.ensure_secret
     Database::SimpleDb.create_table <<-SQL
         CREATE TABLE IF NOT EXISTS csrf_token (
             csrf CHAR(44) NOT NULL UNIQUE

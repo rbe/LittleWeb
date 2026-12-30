@@ -6,45 +6,25 @@ module SecureAccess
   module HttpFilter
     # Validate sx_token
     class AuthenticationFilter
-      # @param [Array<Regex>] include_urls
-      # @param [Array<Regex>] exclude_urls
-      def initialize(include_urls = [], exclude_urls = [])
-        @include_urls = include_urls
-        @exclude_urls = exclude_urls
-      end
+      require_relative '../../authentication/sx_token'
+      require_relative '../dispatcher/routes'
 
       def filter(request, response, chain)
-        if excluded?(request)
-          # Ignored
-        elsif included?(request)
-          if request.cookie_value?('sx_token', 'sx_hash')
-            process_sx_cookies(request)
-          else
-            request.modify method: 'GET', uri: '/sx/access_request'
-          end
-        end
+        authenticate request unless Dispatcher::Routes.find(request.request_uri).public
         chain.filter(request, response)
       end
 
       private
 
-      def process_sx_cookies(request)
-        token = Authentication::SxToken.new.from_cookie_value request.cookie_value('sx_token')
+      # Show form to request access unless there is a valid token
+      def authenticate(request)
         hash = request.cookie_value 'sx_hash'
-        if (token === hash) && token.valid?(request.request_uri)
+        token = Authentication::SxToken.verify request.cookie_value('sx_token'), hash
+        if token
           request.authenticate token, hash
         else
-          request.unauthenticate
           request.modify method: 'GET', uri: '/sx/access_request'
         end
-      end
-
-      def included?(request)
-        @include_urls.any? { |p| p.match?(request.request_uri) }
-      end
-
-      def excluded?(request)
-        @exclude_urls.any? { |p| p.match?(request.request_uri) }
       end
     end
   end

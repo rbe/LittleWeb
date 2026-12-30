@@ -9,9 +9,8 @@ module SecureAccess
     class CsrfTokenFilter
       def filter(request, response, chain)
         if request.query_value?('__csrf_token') || request.http_post?
-          csrf_token_value = request.query_value '__csrf_token'
-          csrf_token = HTTP::CsrfToken.new csrf_token_value
-          response.bad_request 'CSRF token invalid' unless csrf_token.valid?
+          valid = HTTP::CsrfToken.consume request.query_value('__csrf_token')
+          response.bad_request 'CSRF token invalid' unless valid
         end
         chain.filter(request, response)
       end

@@ -2,23 +2,35 @@
 
 # Cryptographic functions
 module Crypto
-  # Create a hash.
+  # Create and verify keyed hashes (HMAC-SHA256).
   class HashGenerator
-    require 'digest'
     require 'base64'
+    require 'openssl'
+    require 'securerandom'
+
+    # Created by fcgi_init.rb, must never be committed
+    SECRET_FILE = ENV['GM_TOKEN_SECRET_FILE'] || '/db/token_secret.txt'
 
     def initialize
-      @secret = 'YoungbloodEnigma'
-      @md5 = Digest::SHA256.new
+      @secret = File.read(SECRET_FILE).strip
+      raise "#{SECRET_FILE} is too short" if @secret.length < 32
     end
 
-    def to_base64(str)
-      Base64.encode64(str).tr('+/', '-_').tr('=', '').strip
+    # @param [String] str
+    # @return [String] URL-safe Base64
+    def make_hmac(str)
+      Base64.urlsafe_encode64 OpenSSL::HMAC.digest('SHA256', @secret, str), padding: false
     end
 
-    def make_md5(str)
-      hash = @md5.digest "#{str} #{@secret}"
-      to_base64 hash
+    class << self
+      # Create the secret unless there is one
+      def ensure_secret
+        File.open(SECRET_FILE, File::WRONLY | File::CREAT | File::EXCL, 0o600) do |f|
+          f.write SecureRandom.hex(32)
+        end
+      rescue Errno::EEXIST
+        # Keep existing secret
+      end
     end
   end
 end

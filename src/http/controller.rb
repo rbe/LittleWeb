@@ -38,9 +38,7 @@ module HTTP
     # @param [Hash] bindings
     # @return [String] Value of @cgi.out
     def render_view(file, bindings = {})
-      template = Slim::Template.new file
-      content = template.render self, bindings
-      @response.success content
+      @response.success render_template(file, bindings)
     end
 
     # @param [String] file

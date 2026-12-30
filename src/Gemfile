@@ -8,7 +8,9 @@ gem 'asciidoctor'
 gem 'asciidoctor-diagram'
 gem 'asciidoctor-kroki'
 gem 'asciidoctor-plantuml'
+gem 'base64'
 gem 'mail'
+gem 'minitest', group: 'development', require: false
 gem 'rotp'
 gem 'rqrcode'
 gem 'rubocop', group: 'development', require: false

@@ -6,6 +6,8 @@ module SecureAccess
   class Constants
     # URL prefix
     URL_PREFIX = ENV['GM_URL_PREFIX'] || '/Gallimaufry'
+    # Scheme and host for links in emails. Never use the Host header, clients can send anything.
+    PUBLIC_URL = ENV['GM_PUBLIC_URL'] || 'http://localhost:8080'
     # Where to find resources?
     BASE_DIR = ENV['GM_BASE_DIR'] || '/data'
     # E-Mail

@@ -20,13 +20,18 @@ module Database
       end
 
       # @param [String] stmt
-      # @param [Boolean] single_tx
-      def execute(stmt, single_tx: false)
+      # @param [Array] binds Values for placeholders in stmt
+      def execute(stmt, binds = [])
+        SimpleDb.query { |db| db.execute stmt, binds }
+      end
+
+      # @param [String] stmt
+      # @param [Array] binds Values for placeholders in stmt
+      # @return [Integer] Number of changed rows
+      def update(stmt, binds = [])
         SimpleDb.query do |db|
-          db.transaction if single_tx
-          results = db.execute stmt
-          db.commit if single_tx
-          results
+          db.execute stmt, binds
+          db.changes
         end
       end
 
@@ -78,8 +83,9 @@ module Database
              end
         db.results_as_hash = true
         db
-      rescue SQLite3::Exception => e
-        puts "Could not open database #{Database::DB_FILE}"
+      rescue SQLite3::Exception
+        warn "Could not open database #{Database::DB_FILE}"
+        raise
       end
     end
   end
