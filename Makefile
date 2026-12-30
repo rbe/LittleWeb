@@ -5,24 +5,22 @@
 export PODMAN_COMPOSE_PROVIDER := podman-compose
 export PODMAN_COMPOSE_WARNING_LOGS := false
 
-APP_IMAGE := localhost/ruby-fcgiwrap:latest
-NGINX_IMAGE := localhost/ruby-nginx:latest
+IMAGE := localhost/littleweb:latest
 
 .PHONY: help clean build test run stop
 
 help:
-	@echo "make build   build the images"
+	@echo "make build   build the image"
 	@echo "make test    run the tests in a container"
 	@echo "make run     start everything in the background"
 	@echo "make stop    stop everything and delete the containers"
-	@echo "make clean   stop, and delete the images too. The database in db/ stays."
+	@echo "make clean   stop, and delete the image too. The database in db/ stays."
 
 build:
-	podman build --tag $(APP_IMAGE) --file containers/ruby-fcgiwrap/Containerfile src
-	podman build --tag $(NGINX_IMAGE) containers/ruby-nginx
+	podman build --tag $(IMAGE) --file Containerfile src
 
 test: build
-	podman run --rm --volume "$(CURDIR)/src:/home/rbe/cgi-bin:ro" $(APP_IMAGE) ruby test/security_test.rb
+	podman run --rm --volume "$(CURDIR)/src:/app:ro" $(IMAGE) ruby test/security_test.rb
 
 # Without --force-recreate, existing containers would keep their old image
 run: build
@@ -35,4 +33,4 @@ stop:
 	podman compose down
 
 clean: stop
-	podman rmi --force --ignore $(APP_IMAGE) $(NGINX_IMAGE)
+	podman rmi --force --ignore $(IMAGE)

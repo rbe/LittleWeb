@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'rack'
+
 module HTTP
   # Helper for HTTP requests.
   # Values are returned as the client sent them: reject what is invalid, never try to repair it.
@@ -11,10 +13,9 @@ module HTTP
     attr_accessor :route, :token
     attr_reader :method
 
-    # @param [CGI] cgi
-    # @param [Hash<String, String>] env
-    def initialize(cgi, env = ENV)
-      @cgi = cgi
+    # @param [Hash<String, Object>] env Request as defined by Rack
+    def initialize(env)
+      @rack = Rack::Request.new env
       @method = env['REQUEST_METHOD']
       @uri = env['REQUEST_URI'].to_s
       @fetch_site = env['HTTP_SEC_FETCH_SITE']
@@ -35,20 +36,21 @@ module HTTP
     end
 
     # @param [String] name
-    # @return [String, nil] Value of a query or form parameter, nil if it is missing or empty
+    # @return [String, nil] Value of a form (POST) or query parameter, nil if it is missing or empty
+    # @raise [Rack::BadRequest] The client sent something that is not a list of parameters
     def param(name)
-      text @cgi.params[name]&.first
+      text((post? ? @rack.POST : @rack.GET)[name])
     end
 
     # @param [String] name
     # @return [String, nil]
     def cookie(name)
-      text @cgi.cookies[name]&.first
+      text @rack.cookies[name]
     end
 
     private
 
-    # Uploaded files are no strings
+    # Uploaded files and lists are no strings
     def text(value)
       value if value.is_a?(String) && value.valid_encoding? && !value.empty?
     end

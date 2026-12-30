@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'cgi'
+require 'rack'
 require_relative '../../authentication/sx_token'
 require_relative '../../authentication/totp'
 require_relative 'base_controller'
@@ -34,12 +34,11 @@ module SecureAccess
 
       # Without a domain, browsers send the cookie to this host only
       # @param [SxToken] session
-      # @return [String] CGI::Cookie does not know SameSite
+      # @return [String]
       def session_cookie(session)
-        cookie = CGI::Cookie.new 'name' => 'sx_token', 'value' => session.to_s, 'path' => '/',
-                                 'expires' => session.expires, 'httponly' => true,
-                                 'secure' => Config::PUBLIC_URL.start_with?('https:')
-        "#{cookie}; SameSite=Lax"
+        Rack::Utils.set_cookie_header 'sx_token', value: session.to_s, path: '/', expires: session.expires,
+                                                  httponly: true, same_site: :lax,
+                                                  secure: Config::PUBLIC_URL.start_with?('https:')
       end
     end
   end

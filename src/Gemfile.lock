@@ -6,7 +6,6 @@ GEM
       asciidoctor (~> 2.0)
     ast (2.4.2)
     base64 (0.3.0)
-    cgi (0.5.2)
     chunky_png (1.4.0)
     date (3.3.3)
     drb (2.3.2)
@@ -34,6 +33,7 @@ GEM
       timeout
     net-smtp (0.3.3)
       net-protocol
+    nio4r (2.8.1)
     parallel (1.22.1)
     parser (3.3.14.0)
       ast (~> 2.4.1)
@@ -43,7 +43,10 @@ GEM
     prism (2.3.0-arm64-darwin)
     prism (2.3.0-x86_64-darwin)
     prism (2.3.0-x86_64-linux-gnu)
+    puma (8.2.1)
+      nio4r (~> 2.0)
     racc (1.8.1)
+    rack (3.2.9)
     rainbow (3.1.1)
     regexp_parser (2.14.0)
     rotp (6.4.0)
@@ -92,9 +95,10 @@ DEPENDENCIES
   asciidoctor
   asciidoctor-kroki
   base64
-  cgi
   mail
   minitest
+  puma
+  rack
   rotp
   rqrcode
   rubocop

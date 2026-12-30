@@ -4,7 +4,7 @@ require 'sqlite3'
 require_relative '../config'
 
 module Database
-  # Every statement uses its own connection: a CGI process handles a single request
+  # Every statement uses its own connection, so requests never share one
   module SimpleDb
     BUSY_TIMEOUT_MS = 5_000
 
@@ -30,7 +30,7 @@ module Database
 
       def connect
         SQLite3::Database.open(Config::DB_FILE, results_as_hash: true) do |db|
-          # Wait for other processes instead of failing at once
+          # Wait for other connections instead of failing at once
           db.busy_timeout = BUSY_TIMEOUT_MS
           yield db
         end
