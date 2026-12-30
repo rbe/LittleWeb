@@ -36,6 +36,8 @@ GEM
     parser (3.3.14.0)
       ast (~> 2.4.1)
       racc
+    prism (2.3.0-aarch64-linux-gnu)
+    prism (2.3.0-arm64-darwin)
     prism (2.3.0-x86_64-darwin)
     prism (2.3.0-x86_64-linux-gnu)
     racc (1.8.1)
@@ -66,6 +68,8 @@ GEM
     slim (4.1.0)
       temple (>= 0.7.6, < 0.9)
       tilt (>= 2.0.6, < 2.1)
+    sqlite3 (2.12.0-aarch64-linux-gnu)
+    sqlite3 (2.12.0-arm64-darwin)
     sqlite3 (2.12.0-x86_64-darwin)
     sqlite3 (2.12.0-x86_64-linux-gnu)
     temple (0.8.2)
@@ -74,6 +78,8 @@ GEM
     unicode-display_width (2.4.2)
 
 PLATFORMS
+  aarch64-linux
+  arm64-darwin
   x86_64-darwin-22
   x86_64-linux
 

@@ -1,0 +1,14 @@
+# Build context is src: the gems belong to the image, the sources are mounted
+FROM docker.io/library/ruby:3.4.13-slim-trixie
+RUN apt-get update \
+  && apt-get -y install --no-install-recommends build-essential fcgiwrap libyaml-dev \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /home/rbe/cgi-bin
+# Gemfile.lock decides, never change it here
+ENV BUNDLE_FROZEN=true
+COPY Gemfile Gemfile.lock ./
+RUN bundle install
+
+# Prepare secret and database, then start one CGI process per request, 10 at the same time
+CMD ["sh", "-c", "ruby secure_access/fcgi_init.rb && exec fcgiwrap -f -c 10 -s tcp:0.0.0.0:9000"]

@@ -48,20 +48,6 @@ http {
     access_log /proc/self/fd/1 main;
     error_log /proc/self/fd/2 error;
 
-    # Cloudflare 1.1.1.1, Cisco OpenDNS, Google DNS, local
-    #resolver [2606:4700:4700::1111] [2606:4700:4700::1001] 1.1.1.1 1.0.0.1
-    #         [2620:119:35::35] [2620:119:53::53] 208.67.222.222 208.67.220.220
-    #         [2001:4860:4860::8888] [2001:4860:4860::8844] 8.8.8.8 8.8.4.4
-    #         [::1] 127.0.0.1
-    #         valid=60s;
-    resolver 1.1.1.1 1.0.0.1
-             208.67.222.222 208.67.220.220
-             8.8.8.8 8.8.4.4
-             127.0.0.11
-             ipv6=off
-             valid=10m;
-    resolver_timeout 1s;
-
     server_tokens off;
 
     # HTTP/1.1 Connection:
@@ -78,7 +64,7 @@ http {
         error_log /proc/self/fd/2 notice;
         charset utf-8;
         location /assets/ {
-            root /;
+            alias /assets/;
         }
         location = /Gallimaufry {
             return 301 /Gallimaufry/;
@@ -91,7 +77,7 @@ http {
             #fastcgi_pass unix:/var/run/fcgiwrap.socket;
             fastcgi_pass ruby-fcgiwrap:9000;
             include /etc/nginx/fastcgi_params;
-            fastcgi_param DOCUMENT_ROOT /home/rbe/cgi-bin/src;
+            fastcgi_param DOCUMENT_ROOT /home/rbe/cgi-bin;
             fastcgi_param SCRIPT_NAME /secure_access/secure_access.rb;
             fastcgi_param HTTP_PROXY "";
             #fastcgi_param REQUEST_SCHEME https;

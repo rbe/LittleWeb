@@ -1,29 +1,26 @@
-version: '3.8'
-
+# The images ruby-fcgiwrap and ruby-nginx come from make build
 services:
   mailhog:
-    image: mailhog/mailhog:latest
+    image: docker.io/mailhog/mailhog:latest
     restart: "no"
     networks:
       - backend
     ports:
       - "127.0.0.1:8025:8025"
   kroki:
-    image: yuzutech/kroki:latest
+    image: docker.io/yuzutech/kroki:latest
     restart: "no"
     networks:
       - backend
   #plantuml:
-  #  image: plantuml/plantuml-server:jetty
+  #  image: docker.io/plantuml/plantuml-server:jetty
   #  restart: "no"
   #  networks:
   #    - backend
   #  #ports:
   #  #  - "8001:8080"
   ruby-fcgiwrap:
-    build:
-      context: docker/ruby-fcgiwrap
-    image: ruby-fcgiwrap:latest
+    image: localhost/ruby-fcgiwrap:latest
     restart: "no"
     environment:
       - TZ=Europe/Berlin
@@ -36,15 +33,13 @@ services:
       - GM_EMAIL_HOST_PORT=1025
       - GM_EMAIL_FROM=gallimaufry@example.com
     volumes:
-      - ./src:/home/rbe/cgi-bin:ro #,exec
+      - ./src:/home/rbe/cgi-bin:ro
       - ./db:/db:rw
       - ../:/data:rw
     networks:
       - backend
   ruby-nginx:
-    build:
-      context: docker/ruby-nginx
-    image: ruby-nginx:latest
+    image: localhost/ruby-nginx:latest
     depends_on:
       - ruby-fcgiwrap
     restart: "no"
