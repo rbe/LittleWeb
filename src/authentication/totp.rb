@@ -1,90 +1,76 @@
 # frozen_string_literal: true
 
-# OTP
+require 'rotp'
+require 'rqrcode'
+require_relative '../config'
+require_relative '../database/simple_db'
+
 module Authentication
-  require_relative 'constants'
-
-  # OTP
-  class TOTP
-    require 'rotp'
-    require 'rqrcode'
-    require_relative '../database/simple_db'
-
-    # Start (or restart) a registration, always with a new secret: a secret is shown only once,
-    # and never again after the registration has been completed.
-    # => 'otpauth://totp/OTP_ISSUER:USER?secret=base32secret3232&issuer=OTP_ISSUER'
-    # @param [String] user
-    # @return [String, nil] SVG, nil if the user is already registered
-    def generate_qrcode(user)
-      secret = ROTP::Base32.random
-      changes = Database::SimpleDb.update 'INSERT INTO otp (user, secret) VALUES (?, ?)' \
-                                          ' ON CONFLICT (user) DO UPDATE SET secret = excluded.secret' \
-                                          ' WHERE validated_at IS NULL',
-                                          [user, secret]
-      make_qrcode(secret, user) if changes == 1
-    end
-
-    # @param [String] user
-    # @param [String] otp
-    def verify_first_time(user, otp)
-      secret = lookup_secret user, validated: false
-      return false unless otp_valid? secret, otp
-
-      changes = Database::SimpleDb.update 'UPDATE otp' \
-                                          " SET validated_at = datetime('now', 'localtime')" \
-                                          ' WHERE user = ? AND secret = ? AND validated_at IS NULL',
-                                          [user, secret]
-      changes == 1
-    end
-
-    # @param [String] user
-    # @param [String] otp
-    def verify(user, otp)
-      otp_valid? lookup_secret(user, validated: true), otp
-    end
-
-    private
-
-    def make_qrcode(secret, user)
-      totp = ROTP::TOTP.new(secret, issuer: Constants::OTP_ISSUER)
-      uri = totp.provisioning_uri(user)
-      qrcode = RQRCode::QRCode.new(uri)
-      qrcode.as_svg(
-        color: '000',
-        shape_rendering: 'crispEdges',
-        module_size: 4,
-        standalone: true,
-        use_path: true
-      )
-    end
-
-    def otp_valid?(secret, otp)
-      return false unless secret
-
-      totp = ROTP::TOTP.new(secret, issuer: Constants::OTP_ISSUER)
-      !totp.verify(otp.to_s, after: Time.now.to_i - 30).nil?
-    end
-
-    # @param [String] user
-    # @param [Boolean] validated Has the registration been completed?
-    # @return [String] secret
-    def lookup_secret(user, validated:)
-      results = Database::SimpleDb.execute 'SELECT secret FROM otp' \
-                                           " WHERE user = ? AND validated_at IS #{'NOT ' if validated}NULL",
-                                           [user]
-      results.first&.fetch('secret')
-    end
-
+  # Time-based one-time passwords (OTP): registration and verification
+  module TOTP
     class << self
-      def test_generate_qrcode
-        totp = TOTP.new
-        svg = totp.generate_qrcode 'ralf@example.com'
-        File.write 'otp_qrcode.svg', svg
+      # Start (or restart) a registration, always with a new secret: a secret is shown only once,
+      # and never again after the registration has been completed.
+      # @param [String] user
+      # @return [String, nil] QR code as SVG, nil if the user is already registered
+      def register(user)
+        secret = ROTP::Base32.random
+        changes = Database::SimpleDb.update <<~SQL, [user, secret]
+          INSERT INTO otp (user, secret) VALUES (?, ?)
+          ON CONFLICT (user) DO UPDATE SET secret = excluded.secret WHERE validated_at IS NULL
+        SQL
+        qrcode totp(secret).provisioning_uri(user) if changes == 1
       end
 
-      def test_verify(token)
-        totp = TOTP.new
-        p totp.verify 'ralf@example.com', token
+      # @param [String] user
+      # @param [String] otp
+      # @return [Boolean] Is the user registered now?
+      def complete_registration(user, otp)
+        secret = find_secret user, registered: false
+        return false unless secret && totp(secret).verify(otp)
+
+        # Compare the secret again, someone could have restarted the registration in the meantime
+        changes = Database::SimpleDb.update <<~SQL, [user, secret]
+          UPDATE otp SET validated_at = datetime('now') WHERE user = ? AND secret = ? AND validated_at IS NULL
+        SQL
+        changes == 1
+      end
+
+      # A code can be used only once
+      # @param [String] user
+      # @param [String] otp
+      def verify(user, otp)
+        secret = find_secret user, registered: true
+        otp_at = totp(secret).verify(otp) if secret
+        return false unless otp_at
+
+        # Check and remember in one statement: only one of two simultaneous requests can win
+        changes = Database::SimpleDb.update <<~SQL, [otp_at, user, otp_at]
+          UPDATE otp SET last_otp_at = ? WHERE user = ? AND (last_otp_at IS NULL OR last_otp_at < ?)
+        SQL
+        changes == 1
+      end
+
+      private
+
+      # @param [String] user
+      # @param [Boolean] registered Has the registration been completed?
+      # @return [String, nil]
+      def find_secret(user, registered:)
+        rows = Database::SimpleDb.execute <<~SQL, [user, registered ? 1 : 0]
+          SELECT secret FROM otp WHERE user = ? AND (validated_at IS NOT NULL) = ?
+        SQL
+        rows.first&.fetch 'secret'
+      end
+
+      def totp(secret)
+        ROTP::TOTP.new secret, issuer: Config::OTP_ISSUER
+      end
+
+      def qrcode(uri)
+        RQRCode::QRCode.new(uri).as_svg(
+          color: '000', shape_rendering: 'crispEdges', module_size: 4, standalone: true, use_path: true
+        )
       end
     end
   end

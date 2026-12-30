@@ -1,59 +1,45 @@
 # frozen_string_literal: true
 
-# sx: Secure Access
+require 'cgi'
+require_relative '../../authentication/sx_token'
+require_relative '../../authentication/totp'
+require_relative 'base_controller'
+
 module SecureAccess
-  # Controller
   module Controller
-    require_relative '../../http/controller'
-
-    # Exchange link with token and hash to cookies
+    # Exchange the link from the email for a session cookie
     # Perform 2FA through OTP
-    class ExchangeController < HTTP::Controller
-      require_relative '../../authentication/sx_token'
-      require_relative '../../authentication/totp'
-
-      def processable?
-        unless @request.query_value? 'token', 'hash'
-          @response.bad_request 'No token'
-          return false
-        end
-        @token = Authentication::SxToken.verify @request.query_value('token'), @request.query_value('hash')
-        unless @token
-          @response.bad_request 'Invalid token'
-          return false
-        end
-        true
-      end
-
+    class ExchangeController < BaseController
       def process
-        case @request.request_method
-        when 'GET'
-          render_otp_form
-        when 'POST'
-          process_exchange_with_otp_code
-        else
-          @response.method_not_allowed
-        end
+        @token = Authentication::SxToken.verify @request.param('token'), 'link'
+        return @response.bad_request 'Invalid token' unless @token
+
+        super
       end
 
       private
 
-      def render_otp_form
-        bindings = {
-          '__csrf_token': HTTP::CsrfToken.new,
-          token: @token,
-          hash: @token.hash,
-          message: messages_as_html
-        }
-        render_view 'controller/views/exchange_form.slim', bindings
+      def get
+        render_view 'exchange_form', title: 'Access Request', token: @token
       end
 
-      def process_exchange_with_otp_code
+      def post
         # The token's user, not a user sent with the form
-        ok = Authentication::TOTP.new.verify @token.user, @request.query_value('otp_code')
+        ok = Authentication::TOTP.verify @token.user, @request.param('otp_code').to_s
         return @response.bad_request 'Bad OTP' unless ok
 
-        @response.redirect @token.url, @token.bake_cookies(@request)
+        session = Authentication::SxToken.issue 'session', @token.user, @token.url
+        @response.redirect @token.url, cookies: [session_cookie(session)]
+      end
+
+      # Without a domain, browsers send the cookie to this host only
+      # @param [SxToken] session
+      # @return [String] CGI::Cookie does not know SameSite
+      def session_cookie(session)
+        cookie = CGI::Cookie.new 'name' => 'sx_token', 'value' => session.to_s, 'path' => '/',
+                                 'expires' => session.expires, 'httponly' => true,
+                                 'secure' => Config::PUBLIC_URL.start_with?('https:')
+        "#{cookie}; SameSite=Lax"
       end
     end
   end

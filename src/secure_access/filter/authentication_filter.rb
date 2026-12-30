@@ -1,30 +1,20 @@
 # frozen_string_literal: true
 
-# sx: Secure Access
+require 'cgi'
+require_relative '../../authentication/sx_token'
+require_relative '../../config'
+
 module SecureAccess
-  # HTTP request filter chain
   module HttpFilter
-    # Validate sx_token
-    class AuthenticationFilter
-      require_relative '../../authentication/sx_token'
-      require_relative '../dispatcher/routes'
+    # Who is it? Without a valid session, continue with the form to request access.
+    module AuthenticationFilter
+      def self.call(request, response)
+        return if request.route.public?
 
-      def filter(request, response, chain)
-        authenticate request unless Dispatcher::Routes.find(request.request_uri).public
-        chain.filter(request, response)
-      end
+        request.token = Authentication::SxToken.verify request.cookie('sx_token'), 'session'
+        return if request.token
 
-      private
-
-      # Show form to request access unless there is a valid token
-      def authenticate(request)
-        hash = request.cookie_value 'sx_hash'
-        token = Authentication::SxToken.verify request.cookie_value('sx_token'), hash
-        if token
-          request.authenticate token, hash
-        else
-          request.modify method: 'GET', uri: '/sx/access_request'
-        end
+        response.redirect "#{Config::URL_PREFIX}/access_request?url=#{CGI.escape request.path}"
       end
     end
   end

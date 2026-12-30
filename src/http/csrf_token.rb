@@ -1,43 +1,28 @@
 # frozen_string_literal: true
 
-# HTTP
+require 'securerandom'
+require_relative '../database/simple_db'
+
 module HTTP
-  # CSRF
-  class CsrfToken
-    require 'securerandom'
-    require 'digest'
-    require_relative '../database/simple_db'
-
-    def initialize
-      @token = CsrfToken.generate_token
-      Database::SimpleDb.execute "DELETE FROM csrf_token WHERE valid_until < datetime('now', 'localtime')"
-      Database::SimpleDb.execute 'INSERT INTO csrf_token (csrf) VALUES (?)', [@token]
-    end
-
-    def to_s
-      @token
-    end
-
+  # Every form contains a token that can be used only once
+  module CsrfToken
     class << self
-      # A token can be used only once
-      # @param [String, nil] value
+      # @return [String]
+      def issue
+        token = SecureRandom.base64 32
+        Database::SimpleDb.execute "DELETE FROM csrf_token WHERE valid_until < datetime('now')"
+        Database::SimpleDb.execute <<~SQL, [token]
+          INSERT INTO csrf_token (csrf, valid_until) VALUES (?, datetime('now', '+5 minutes'))
+        SQL
+        token
+      end
+
+      # @param [String, nil] token
       # @return [Boolean] Was the token valid?
-      def consume(value)
-        changes = Database::SimpleDb.update 'DELETE FROM csrf_token' \
-                                            " WHERE csrf = ? AND valid_until >= datetime('now', 'localtime')",
-                                            [value]
+      def consume(token)
+        changes = Database::SimpleDb.update "DELETE FROM csrf_token WHERE csrf = ? AND valid_until >= datetime('now')",
+                                            [token]
         changes == 1
-      end
-
-      def generate_token
-        Digest::SHA2.new(256).base64digest SecureRandom.alphanumeric
-      end
-
-      def test_generate_token
-        (1..10).each do |x|
-          d = generate_token
-          p "#{x}: #{d} -> #{d.length}"
-        end
       end
     end
   end

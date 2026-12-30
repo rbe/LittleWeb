@@ -36,9 +36,9 @@ class SecurityTest < Minitest::Test
       'TZ' => 'Europe/Berlin', 'GM_DB_FILE' => "#{@dir}/test.db", 'GM_BASE_DIR' => "#{@dir}/data",
       'GM_SECURE_LINK_TXT' => "#{@dir}/access.txt", 'GM_TOKEN_SECRET_FILE' => "#{@dir}/secret",
       'GM_EMAIL_HOST_FQDN' => '127.0.0.1', 'GM_EMAIL_HOST_PORT' => @smtp.addr[1].to_s,
-      'GM_PUBLIC_URL' => 'https://docs.example.com', 'REQUEST_SCHEME' => 'http'
+      'GM_PUBLIC_URL' => 'https://docs.example.com'
     }
-    assert system(@env, RbConfig.ruby, 'fcgi_init.rb', chdir: APP_DIR)
+    init
   end
 
   def teardown
@@ -57,18 +57,74 @@ class SecurityTest < Minitest::Test
 
   def test_path_tricks
     cookies = login
+    File.symlink "#{@dir}/data/Gallimaufry/Secret/index.html", "#{@dir}/data/Gallimaufry/Doc/link.html"
+    write 'data/Gallimaufry/Doc/.hidden/index.html', 'secret document'
     ['/Gallimaufry/Doc/../Secret/index.html', '/Gallimaufry/Doc/.!./Secret/index.html',
-     '/Gallimaufry/Doc/../../../outside.html', '/Gallimaufry/access_request/../Secret/index.html'].each do |uri|
+     '/Gallimaufry/Doc/../../../outside.html', '/Gallimaufry/access_request/../Secret/index.html',
+     '/Gallimaufry/Doc/%2e%2e/Secret/index.html', '/Gallimaufry/Doc//index.html',
+     '/Gallimaufry/Doc/link.html', '/Gallimaufry/Doc/.hidden/index.html'].each do |uri|
       [cookies, ''].each { |c| refute_match(/secret document|outside document/, get(uri, c), uri) }
     end
-    assert_includes get('/Gallimaufry/debug_x/access_request1'), 'Access Request Form'
+  end
+
+  def test_login_is_required
+    [DOC, '/Gallimaufry/debug_token', '/Gallimaufry/Doc/access_request'].each do |uri|
+      assert_match(%r{^Location: /Gallimaufry/access_request\?url=#{Regexp.escape CGI.escape(uri)}\r$}, get(uri), uri)
+    end
+    assert_includes get("/Gallimaufry/access_request?url=#{CGI.escape DOC}"), %(name="url" type="hidden" value="#{DOC}")
+    assert_match(/^Status: 400/i, get('/Gallimaufry/access_request?url=//evil.example.org/'))
   end
 
   def test_token_signed_with_other_secret_is_rejected
-    token = login[/sx_token=([^;]+)/, 1]
+    cookies = login
     File.write "#{@dir}/secret", 'x' * 64
-    forged = "sx_token=#{token}; sx_hash=#{'A' * 43}"
-    refute_includes get(DOC, forged), 'allowed document'
+    refute_includes get(DOC, cookies), 'allowed document'
+  end
+
+  def test_link_is_not_a_session
+    register
+    refute_includes get(DOC, "sx_token=#{request_link}"), 'allowed document'
+  end
+
+  def test_session_is_not_a_link
+    session = login.delete_prefix 'sx_token='
+    assert_match(/^Status: 400/i, get("/Gallimaufry/exchange?token=#{session}"))
+  end
+
+  def test_otp_is_used_once
+    register
+    token = request_link
+    code = otp_code
+    assert_match(/^Status: 302/i, post('exchange', token:, otp_code: code))
+    assert_match(/^Status: 400/i, post('exchange', token:, otp_code: code))
+  end
+
+  def test_session_cookie_attributes
+    register
+    response = post 'exchange', token: request_link, otp_code: otp_code
+    cookie = response[/^Set-Cookie: .*$/i]
+    ['; secure', '; HttpOnly', '; SameSite=Lax'].each { |attribute| assert_includes cookie, attribute }
+    refute_match(/domain=/i, cookie)
+  end
+
+  def test_only_documents_and_assets_are_delivered
+    write 'data/Gallimaufry/Doc/style.css', 'body {}'
+    write 'data/Gallimaufry/Doc/notes.txt', 'internal'
+    write 'data/Gallimaufry/Doc/directory.html/index.html', 'x'
+    cookies = login
+    assert_match(/^Cache-Control: private/i, get('/Gallimaufry/Doc/style.css', cookies))
+    assert_match(/^Cache-Control: no-store/i, get(DOC, cookies))
+    %w[notes.txt directory.html missing.html].each do |file|
+      assert_match(/^Status: 404/i, get("/Gallimaufry/Doc/#{file}", cookies), file)
+    end
+  end
+
+  def test_bots_and_invalid_input_are_rejected
+    assert_match(/^Status: 400/i, get('/Gallimaufry/registration?username=bot'))
+    assert_match(/^Status: 400/i, get('/Gallimaufry/exchange?token=%FF'))
+    assert_match(/^Status: 200/i, get('/Gallimaufry/registration?username'))
+    assert_match(/^Status: 405/i, request('DELETE', '/Gallimaufry/registration'))
+    assert_includes post('registration', user: '<b>nobody'), 'Please enter your email address'
   end
 
   def test_registration_never_shows_a_secret_twice
@@ -87,10 +143,10 @@ class SecurityTest < Minitest::Test
 
   def test_otp_of_other_user_is_rejected
     register
-    token, hash = request_link
+    token = request_link
     register 'evil@example.org'
     code = otp_code('evil@example.org')
-    assert_match(/^Status: 400/i, post('exchange', token:, hash:, user: 'evil@example.org', otp_code: code))
+    assert_match(/^Status: 400/i, post('exchange', token:, user: 'evil@example.org', otp_code: code))
   end
 
   def test_csrf_token_is_required_and_used_once
@@ -103,13 +159,28 @@ class SecurityTest < Minitest::Test
     end
   end
 
+  def test_post_from_other_site_is_rejected
+    body = { user: USER, __csrf_token: csrf_token }
+    assert_match(/CSRF token invalid/,
+                 request('POST', '/Gallimaufry/registration', body:, env: { 'HTTP_SEC_FETCH_SITE' => 'cross-site' }))
+    assert_match(%r{image/svg},
+                 request('POST', '/Gallimaufry/registration', body:, env: { 'HTTP_SEC_FETCH_SITE' => 'same-origin' }))
+  end
+
+  def test_init_keeps_existing_registrations
+    register
+    database.execute 'ALTER TABLE otp DROP COLUMN last_otp_at'
+    2.times { init }
+    assert_match(/^Status: 302/i, post('exchange', token: request_link, otp_code: otp_code))
+  end
+
   def test_access_link_ignores_host_header_and_is_sent_to_listed_users_only
     request_link
-    link = @last_mail[%r{https?://[^"]+/sx/exchange}]
-    assert_equal 'https://docs.example.com/Gallimaufry/sx/exchange', link
+    link = @last_mail[%r{https?://[^"]+/exchange}]
+    assert_equal 'https://docs.example.com/Gallimaufry/exchange', link
     post 'access_request', user: 'evil@example.org', url: DOC
     assert_empty @mails
-    assert_match(/^Status: 403/i, post('access_request', user: USER, url: '//evil.example.org/'))
+    assert_match(/^Status: 400/i, post('access_request', user: USER, url: '//evil.example.org/'))
   end
 
   def test_errors_do_not_leak_internals
@@ -120,6 +191,14 @@ class SecurityTest < Minitest::Test
   end
 
   private
+
+  def init
+    assert system(@env, RbConfig.ruby, 'fcgi_init.rb', chdir: APP_DIR)
+  end
+
+  def database
+    SQLite3::Database.new "#{@dir}/test.db"
+  end
 
   def write(file, content)
     path = "#{@dir}/#{file}"
@@ -142,12 +221,12 @@ class SecurityTest < Minitest::Test
     socket.close
   end
 
-  def request(method, uri, body: nil, cookies: '')
+  def request(method, uri, body: nil, cookies: '', env: {})
     form = body ? URI.encode_www_form(body) : ''
-    env = @env.merge('REQUEST_METHOD' => method, 'REQUEST_URI' => uri, 'HTTP_HOST' => 'evil.example.org',
-                     'QUERY_STRING' => uri.split('?', 2)[1].to_s, 'HTTP_COOKIE' => cookies,
-                     'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
-                     'CONTENT_LENGTH' => form.bytesize.to_s)
+    env = @env.merge(env).merge('REQUEST_METHOD' => method, 'REQUEST_URI' => uri, 'HTTP_HOST' => 'evil.example.org',
+                                'QUERY_STRING' => uri.split('?', 2)[1].to_s, 'HTTP_COOKIE' => cookies,
+                                'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+                                'CONTENT_LENGTH' => form.bytesize.to_s)
     out, @stderr, = Open3.capture3(env, RbConfig.ruby, 'secure_access.rb', chdir: APP_DIR, stdin_data: form)
     out
   end
@@ -165,7 +244,7 @@ class SecurityTest < Minitest::Test
   end
 
   def otp_secret(user = USER)
-    SQLite3::Database.new("#{@dir}/test.db").get_first_value 'SELECT secret FROM otp WHERE user = ?', [user]
+    database.get_first_value 'SELECT secret FROM otp WHERE user = ?', [user]
   end
 
   # Codes are valid for the current 30 seconds only, do not let one expire on its way
@@ -185,14 +264,13 @@ class SecurityTest < Minitest::Test
     response = post 'access_request', user: USER, url: DOC
     assert_includes response, 'Check your mails', @stderr
     @last_mail = @mails.pop timeout: 5
-    @last_mail.match(/token=([^&]+)&hash=([^"]+)"/).captures
+    @last_mail[/token=([^"]+)"/, 1]
   end
 
   def login
     register
-    token, hash = request_link
-    response = post 'exchange', token:, hash:, otp_code: otp_code
+    response = post 'exchange', token: request_link, otp_code: otp_code
     assert_match(/^Location: #{DOC}/i, response, @stderr)
-    response.scan(/^Set-Cookie: (sx_\w+=[^;]+)/i).join('; ')
+    response[/^Set-Cookie: (sx_token=[^;]+)/i, 1]
   end
 end
