@@ -1,5 +1,5 @@
 # Build context is src: the gems belong to the image, the sources are mounted
-FROM docker.io/library/ruby:3.4.13-slim-trixie
+FROM docker.io/library/ruby:4-slim
 RUN apt-get update \
   && apt-get -y install --no-install-recommends build-essential fcgiwrap libyaml-dev \
   && rm -rf /var/lib/apt/lists/*

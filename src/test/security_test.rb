@@ -55,6 +55,20 @@ class SecurityTest < Minitest::Test
     assert_match(/^Status: 403/i, get('/Gallimaufry/Secret/index.html', cookies))
   end
 
+  def test_diagram_is_fetched_from_kroki
+    kroki = TCPServer.new '127.0.0.1', 0
+    server = Thread.new { answer_with_svg kroki.accept }
+    write 'data/Gallimaufry/Doc/diagram.adoc', "[plantuml]\n----\nA -> B\n----\n"
+    @env['GM_KROKI_URL'] = "http://127.0.0.1:#{kroki.addr[1]}"
+    cookies = login
+    diagram = get('/Gallimaufry/Doc/diagram.adoc', cookies)[/src="([^"]+\.svg)"/, 1]
+    assert diagram, @stderr
+    assert_includes get("/Gallimaufry/Doc/#{diagram}", cookies), '<svg/>'
+  ensure
+    server.kill
+    kroki.close
+  end
+
   def test_path_tricks
     cookies = login
     File.symlink "#{@dir}/data/Gallimaufry/Secret/index.html", "#{@dir}/data/Gallimaufry/Doc/link.html"
@@ -218,6 +232,12 @@ class SecurityTest < Minitest::Test
       socket.write "250 ok\r\n"
     end
   ensure
+    socket.close
+  end
+
+  def answer_with_svg(socket)
+    nil until socket.gets == "\r\n"
+    socket.write "HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\nConnection: close\r\n\r\n<svg/>"
     socket.close
   end
 

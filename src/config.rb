@@ -18,7 +18,7 @@ module Config
   OTP_ISSUER = ENV.fetch 'GM_OTP_ISSUER', 'example.com'
   KROKI_URL = ENV.fetch 'GM_KROKI_URL', 'http://kroki:8000'
 
-  EMAIL_HOST = ENV.fetch 'GM_EMAIL_HOST_FQDN', 'mailhog'
+  EMAIL_HOST = ENV.fetch 'GM_EMAIL_HOST_FQDN', 'mailpit'
   EMAIL_PORT = ENV.fetch('GM_EMAIL_HOST_PORT', '1025').to_i
   EMAIL_FROM_DOMAIN = ENV.fetch 'GM_EMAIL_FROM_DOMAIN', 'example.com'
   EMAIL_FROM = ENV.fetch 'GM_EMAIL_FROM', 'gallimaufry@example.com'

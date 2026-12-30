@@ -5,6 +5,7 @@ source 'https://rubygems.org'
 gem 'asciidoctor'
 gem 'asciidoctor-kroki'
 gem 'base64'
+gem 'cgi'
 gem 'mail'
 gem 'minitest', group: 'development', require: false
 gem 'rotp'

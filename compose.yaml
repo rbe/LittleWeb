@@ -1,7 +1,7 @@
 # The images ruby-fcgiwrap and ruby-nginx come from make build
 services:
-  mailhog:
-    image: docker.io/mailhog/mailhog:latest
+  mailpit:
+    image: docker.io/axllent/mailpit:latest
     restart: "no"
     networks:
       - backend
@@ -29,7 +29,7 @@ services:
       - GM_PUBLIC_URL=http://localhost:8080
       - GM_BASE_DIR=/data
       - GM_OTP_ISSUER=example.com
-      - GM_EMAIL_HOST_FQDN=mailhog
+      - GM_EMAIL_HOST_FQDN=mailpit
       - GM_EMAIL_HOST_PORT=1025
       - GM_EMAIL_FROM=gallimaufry@example.com
     volumes:
