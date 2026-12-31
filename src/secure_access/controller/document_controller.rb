@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative '../../doc_renderer/asciidoc_renderer'
 require_relative 'base_controller'
 
 module SecureAccess
@@ -37,8 +38,6 @@ module SecureAccess
       end
 
       def render_asciidoc(file)
-        # Other files do not need the slow Asciidoctor
-        require_relative '../../doc_renderer/asciidoc_renderer'
         DocRenderer::AsciidocRenderer.render file
       end
 

@@ -1,4 +1,0 @@
-FROM docker.io/library/nginx:latest
-COPY nginx.nginx /etc/nginx/nginx.conf
-COPY fastcgi_params /etc/nginx/
-CMD ["nginx-debug", "-g", "daemon off;"]

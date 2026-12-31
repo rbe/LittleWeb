@@ -1,8 +1,6 @@
-#!/usr/bin/env ruby
 # frozen_string_literal: true
 
-require 'bundler/setup'
-require 'cgi'
+require 'rack'
 require_relative '../http/http_request'
 require_relative '../http/http_response'
 require_relative 'filter/routing_filter'
@@ -23,14 +21,18 @@ module SecureAccess
   ].freeze
 
   class << self
-    def run
-      # The block keeps CGI from raising an error for invalid encodings, HttpRequest checks them
-      cgi = CGI.new { |_name, _value| nil }
-      response = HTTP::HttpResponse.new cgi
-      process HTTP::HttpRequest.new(cgi), response
+    # Puma calls this for every request, several at the same time
+    # @param [Hash<String, Object>] env Request as defined by Rack
+    # @return [Array] Status, headers and body
+    def call(env)
+      response = HTTP::HttpResponse.new
+      process HTTP::HttpRequest.new(env), response
+      response.to_rack
+    rescue Rack::BadRequest
+      HTTP::HttpResponse.new.tap(&:bad_request).to_rack
     rescue StandardError => e
       warn e.full_message(highlight: false)
-      response.server_error unless response.nil? || response.written?
+      HTTP::HttpResponse.new.tap(&:server_error).to_rack
     end
 
     private
@@ -44,5 +46,3 @@ module SecureAccess
     end
   end
 end
-
-SecureAccess.run

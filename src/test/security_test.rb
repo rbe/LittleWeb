@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-# Runs the CGI script like fcgiwrap does.
+# Every test starts its own server and sends real requests.
 # cd src && bundle exec ruby test/security_test.rb
-require 'cgi'
+require 'cgi/escape'
 require 'fileutils'
 require 'mail'
 require 'minitest/autorun'
-require 'open3'
+require 'net/http'
 require 'rbconfig'
 require 'rotp'
 require 'socket'
@@ -17,7 +17,7 @@ require 'uri'
 class SecurityTest < Minitest::Test
   parallelize_me!
 
-  APP_DIR = File.expand_path('../secure_access', __dir__)
+  APP_DIR = File.expand_path('..', __dir__)
   USER = 'user@example.com'
   DOC = '/Gallimaufry/Doc/index.html'
 
@@ -33,7 +33,8 @@ class SecurityTest < Minitest::Test
     @smtp = TCPServer.new '127.0.0.1', 0
     @smtp_thread = Thread.new { loop { receive_mail @smtp.accept } }
     @env = {
-      'TZ' => 'Europe/Berlin', 'GM_DB_FILE' => "#{@dir}/test.db", 'GM_BASE_DIR' => "#{@dir}/data",
+      'TZ' => 'Europe/Berlin', 'GM_PORT' => '0', 'GM_ASSETS_DIR' => "#{@dir}/assets",
+      'GM_DB_FILE' => "#{@dir}/test.db", 'GM_BASE_DIR' => "#{@dir}/data",
       'GM_SECURE_LINK_TXT' => "#{@dir}/access.txt", 'GM_TOKEN_SECRET_FILE' => "#{@dir}/secret",
       'GM_EMAIL_HOST_FQDN' => '127.0.0.1', 'GM_EMAIL_HOST_PORT' => @smtp.addr[1].to_s,
       'GM_PUBLIC_URL' => 'https://docs.example.com'
@@ -42,6 +43,7 @@ class SecurityTest < Minitest::Test
   end
 
   def teardown
+    stop_server
     @smtp_thread.kill
     @smtp.close
     FileUtils.rm_rf @dir
@@ -62,7 +64,7 @@ class SecurityTest < Minitest::Test
     @env['GM_KROKI_URL'] = "http://127.0.0.1:#{kroki.addr[1]}"
     cookies = login
     diagram = get('/Gallimaufry/Doc/diagram.adoc', cookies)[/src="([^"]+\.svg)"/, 1]
-    assert diagram, @stderr
+    assert diagram, server_log
     assert_includes get("/Gallimaufry/Doc/#{diagram}", cookies), '<svg/>'
   ensure
     server.kill
@@ -117,7 +119,7 @@ class SecurityTest < Minitest::Test
     register
     response = post 'exchange', token: request_link, otp_code: otp_code
     cookie = response[/^Set-Cookie: .*$/i]
-    ['; secure', '; HttpOnly', '; SameSite=Lax'].each { |attribute| assert_includes cookie, attribute }
+    ['; secure', '; httponly', '; samesite=lax'].each { |attribute| assert_includes cookie.downcase, attribute }
     refute_match(/domain=/i, cookie)
   end
 
@@ -176,9 +178,9 @@ class SecurityTest < Minitest::Test
   def test_post_from_other_site_is_rejected
     body = { user: USER, __csrf_token: csrf_token }
     assert_match(/CSRF token invalid/,
-                 request('POST', '/Gallimaufry/registration', body:, env: { 'HTTP_SEC_FETCH_SITE' => 'cross-site' }))
+                 request('POST', '/Gallimaufry/registration', body:, headers: { 'Sec-Fetch-Site' => 'cross-site' }))
     assert_match(%r{image/svg},
-                 request('POST', '/Gallimaufry/registration', body:, env: { 'HTTP_SEC_FETCH_SITE' => 'same-origin' }))
+                 request('POST', '/Gallimaufry/registration', body:, headers: { 'Sec-Fetch-Site' => 'same-origin' }))
   end
 
   def test_init_keeps_existing_registrations
@@ -197,7 +199,30 @@ class SecurityTest < Minitest::Test
     assert_match(/^Status: 400/i, post('access_request', user: USER, url: '//evil.example.org/'))
   end
 
+  def test_only_known_urls_are_answered
+    write 'assets/css/style.css', 'body {}'
+    write 'data/Other/index.html', 'other document'
+    assert_includes get('/assets/css/style.css'), 'body {}'
+    assert_match(/^Status: 404/i, get('/assets/../access.txt'))
+    assert_match(/^Status: 404/i, get('/Other/index.html'))
+    assert_match(%r{^Location: /Gallimaufry/\r$}, get('/Gallimaufry'))
+  end
+
+  def test_number_and_size_of_posts_are_limited
+    assert_match(/^Status: 413/i, request('POST', '/Gallimaufry/registration', body: { user: 'x' * 1_100_000 }))
+    results = Array.new(7) { request('POST', '/Gallimaufry/registration', body: { user: USER })[/\d+/] }
+    assert_equal [*['400'] * 6, '429'], results
+    assert_match(/^Status: 200/i, get('/Gallimaufry/registration'))
+  end
+
+  def test_log_does_not_contain_tokens
+    get '/Gallimaufry/exchange?token=confidential'
+    assert_includes server_log, 'GET /Gallimaufry/exchange 400'
+    refute_includes server_log, 'confidential'
+  end
+
   def test_errors_do_not_leak_internals
+    get '/Gallimaufry/registration'
     File.write "#{@dir}/test.db", 'not a database'
     response = get '/Gallimaufry/registration'
     assert_includes response, 'Internal server error'
@@ -207,7 +232,7 @@ class SecurityTest < Minitest::Test
   private
 
   def init
-    assert system(@env, RbConfig.ruby, 'fcgi_init.rb', chdir: APP_DIR)
+    assert system(@env, RbConfig.ruby, 'secure_access/init.rb', chdir: APP_DIR)
   end
 
   def database
@@ -241,14 +266,35 @@ class SecurityTest < Minitest::Test
     socket.close
   end
 
-  def request(method, uri, body: nil, cookies: '', env: {})
-    form = body ? URI.encode_www_form(body) : ''
-    env = @env.merge(env).merge('REQUEST_METHOD' => method, 'REQUEST_URI' => uri, 'HTTP_HOST' => 'evil.example.org',
-                                'QUERY_STRING' => uri.split('?', 2)[1].to_s, 'HTTP_COOKIE' => cookies,
-                                'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
-                                'CONTENT_LENGTH' => form.bytesize.to_s)
-    out, @stderr, = Open3.capture3(env, RbConfig.ruby, 'secure_access.rb', chdir: APP_DIR, stdin_data: form)
-    out
+  # Started by the first request, so that tests can change @env before
+  def port
+    @port ||= begin
+      @server = spawn @env, 'bundle', 'exec', 'puma', '--config', 'puma_config.rb',
+                      chdir: APP_DIR, %i[out err] => "#{@dir}/server.log"
+      sleep 0.05 until server_log =~ /Listening on .*:(\d+)$/ || Process.wait(@server, Process::WNOHANG)
+      Integer(server_log[/Listening on .*:(\d+)$/, 1] || flunk(server_log))
+    end
+  end
+
+  def server_log
+    File.exist?("#{@dir}/server.log") ? File.read("#{@dir}/server.log") : ''
+  end
+
+  def stop_server
+    return unless @port
+
+    Process.kill 'TERM', @server
+    Process.wait @server
+  end
+
+  # @return [String] Status, headers and body
+  def request(method, uri, body: nil, cookies: '', headers: {})
+    headers = { 'Host' => 'evil.example.org', 'Cookie' => cookies, **headers }
+    request = Net::HTTPGenericRequest.new method, !body.nil?, true, uri, headers
+    request.set_form_data body if body
+    response = Net::HTTP.start('127.0.0.1', port) { |http| http.request request }
+    lines = ["Status: #{response.code}", *response.each_capitalized.map { |name, value| "#{name}: #{value}" }]
+    "#{lines.join "\r\n"}\r\n\r\n#{response.body}"
   end
 
   def get(uri, cookies = '')
@@ -277,12 +323,12 @@ class SecurityTest < Minitest::Test
   def register(user = USER)
     post 'registration', user: user
     response = post 'registration', user: user, otp_code: otp_code(user)
-    assert_includes response, 'successful', @stderr
+    assert_includes response, 'successful', server_log
   end
 
   def request_link
     response = post 'access_request', user: USER, url: DOC
-    assert_includes response, 'Check your mails', @stderr
+    assert_includes response, 'Check your mails', server_log
     @last_mail = @mails.pop timeout: 5
     @last_mail[/token=([^"]+)"/, 1]
   end
@@ -290,7 +336,7 @@ class SecurityTest < Minitest::Test
   def login
     register
     response = post 'exchange', token: request_link, otp_code: otp_code
-    assert_match(/^Location: #{DOC}/i, response, @stderr)
+    assert_match(/^Location: #{DOC}/i, response, server_log)
     response[/^Set-Cookie: (sx_token=[^;]+)/i, 1]
   end
 end

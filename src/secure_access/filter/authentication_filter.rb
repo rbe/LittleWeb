@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'cgi'
+require 'rack'
 require_relative '../../authentication/sx_token'
 require_relative '../../config'
 
@@ -14,7 +14,7 @@ module SecureAccess
         request.token = Authentication::SxToken.verify request.cookie('sx_token'), 'session'
         return if request.token
 
-        response.redirect "#{Config::URL_PREFIX}/access_request?url=#{CGI.escape request.path}"
+        response.redirect "#{Config::URL_PREFIX}/access_request?url=#{Rack::Utils.escape request.path}"
       end
     end
   end

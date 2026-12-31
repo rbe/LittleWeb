@@ -1,16 +1,11 @@
 # frozen_string_literal: true
 
-require 'cgi'
-
 module HTTP
   # Helper for HTTP responses, a request can be answered only once
   class HttpResponse
     # Standard HTTP response headers
     STD_HEADERS = {
       'server' => 'RRS 1.0',
-      'type' => 'text/plain',
-      'charset' => 'UTF-8',
-      'connection' => 'close',
       # Pages contain tokens and protected documents
       'cache-control' => 'no-store',
       # Rendered documents and inline SVG need inline styles
@@ -28,27 +23,24 @@ module HTTP
       'referrer-policy' => 'no-referrer'
     }.freeze
 
-    # @param [CGI] cgi
-    def initialize(cgi)
-      @cgi = cgi
-      @written = false
-    end
+    # @return [Array, nil] Status, headers and body as defined by Rack, nil if there is no answer yet
+    attr_reader :to_rack
 
     def written?
-      @written
+      !to_rack.nil?
     end
 
     # @param [String] body
     # @param [String] type
     # @param [Hash] headers
     def success(body, type: 'text/html', headers: {})
-      respond 200, body, { 'type' => type, **headers }
+      respond 200, body, type:, headers:
     end
 
     # @param [String] url
     # @param [Array<String>] cookies
     def redirect(url, cookies: [])
-      respond 302, '', { 'Location' => url, 'cookie' => cookies }
+      respond 302, '', headers: { 'location' => url, 'set-cookie' => cookies }
     end
 
     def bad_request(message = 'Bad request')
@@ -73,11 +65,10 @@ module HTTP
 
     private
 
-    def respond(status, body, headers = {})
+    def respond(status, body, type: 'text/plain', headers: {})
       raise 'Response already written' if written?
 
-      @cgi.out(STD_HEADERS.merge('status' => status, **headers)) { body }
-      @written = true
+      @to_rack = [status, { **STD_HEADERS, 'content-type' => "#{type}; charset=UTF-8", **headers }, [body]]
     end
   end
 end

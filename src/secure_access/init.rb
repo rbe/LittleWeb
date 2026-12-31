@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Prepare secret and database, runs on every start of the container
+# Prepare secret and database, runs on every start
 
 require 'bundler/setup'
 require_relative '../crypto/signature'

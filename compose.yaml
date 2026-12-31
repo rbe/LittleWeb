@@ -1,4 +1,4 @@
-# The images ruby-fcgiwrap and ruby-nginx come from make build
+# The image littleweb comes from make build
 services:
   mailpit:
     image: docker.io/axllent/mailpit:latest
@@ -19,8 +19,8 @@ services:
   #    - backend
   #  #ports:
   #  #  - "8001:8080"
-  ruby-fcgiwrap:
-    image: localhost/ruby-fcgiwrap:latest
+  littleweb:
+    image: localhost/littleweb:latest
     restart: "no"
     environment:
       - TZ=Europe/Berlin
@@ -33,19 +33,9 @@ services:
       - GM_EMAIL_HOST_PORT=1025
       - GM_EMAIL_FROM=gallimaufry@example.com
     volumes:
-      - ./src:/home/rbe/cgi-bin:ro
+      - ./src:/app:ro
       - ./db:/db:rw
       - ../:/data:rw
-    networks:
-      - backend
-  ruby-nginx:
-    image: localhost/ruby-nginx:latest
-    depends_on:
-      - ruby-fcgiwrap
-    restart: "no"
-    environment:
-      - TZ=Europe/Berlin
-    volumes:
       - ../asciiblog/content/assets:/assets:ro
     networks:
       - backend
