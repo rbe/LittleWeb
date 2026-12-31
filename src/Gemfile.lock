@@ -6,10 +6,11 @@ GEM
       asciidoctor (~> 2.0)
     ast (2.4.2)
     base64 (0.3.0)
+    cgi (0.5.2)
     chunky_png (1.4.0)
     date (3.3.3)
     drb (2.3.2)
-    json (2.6.3)
+    json (3.3.2)
     language_server-protocol (3.17.0.6)
     lint_roller (1.1.0)
     logger (1.7.0)
@@ -20,6 +21,7 @@ GEM
       net-pop
       net-smtp
     mini_mime (1.1.2)
+    mini_portile2 (2.8.9)
     minitest (6.1.0)
       drb (~> 2.0)
       prism (>= 1.5, < 3)
@@ -28,7 +30,7 @@ GEM
       net-protocol
     net-pop (0.1.2)
       net-protocol
-    net-protocol (0.2.1)
+    net-protocol (0.4.0)
       timeout
     net-smtp (0.3.3)
       net-protocol
@@ -36,6 +38,9 @@ GEM
     parser (3.3.14.0)
       ast (~> 2.4.1)
       racc
+    prism (2.3.0)
+    prism (2.3.0-aarch64-linux-gnu)
+    prism (2.3.0-arm64-darwin)
     prism (2.3.0-x86_64-darwin)
     prism (2.3.0-x86_64-linux-gnu)
     racc (1.8.1)
@@ -66,6 +71,10 @@ GEM
     slim (4.1.0)
       temple (>= 0.7.6, < 0.9)
       tilt (>= 2.0.6, < 2.1)
+    sqlite3 (2.12.0)
+      mini_portile2 (~> 2.8.0)
+    sqlite3 (2.12.0-aarch64-linux-gnu)
+    sqlite3 (2.12.0-arm64-darwin)
     sqlite3 (2.12.0-x86_64-darwin)
     sqlite3 (2.12.0-x86_64-linux-gnu)
     temple (0.8.2)
@@ -74,6 +83,8 @@ GEM
     unicode-display_width (2.4.2)
 
 PLATFORMS
+  aarch64-linux
+  arm64-darwin
   x86_64-darwin-22
   x86_64-linux
 
@@ -81,6 +92,7 @@ DEPENDENCIES
   asciidoctor
   asciidoctor-kroki
   base64
+  cgi
   mail
   minitest
   rotp
@@ -90,4 +102,4 @@ DEPENDENCIES
   sqlite3
 
 BUNDLED WITH
-   2.6.9
+  4.1.4
