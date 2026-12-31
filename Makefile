@@ -7,11 +7,12 @@ export PODMAN_COMPOSE_WARNING_LOGS := false
 
 IMAGE := localhost/littleweb:latest
 
-.PHONY: help clean build test run stop
+.PHONY: help clean build test lint run stop
 
 help:
 	@echo "make build   build the image"
 	@echo "make test    run the tests in a container"
+	@echo "make lint    check the code style with RuboCop"
 	@echo "make run     start everything in the background"
 	@echo "make stop    stop everything and delete the containers"
 	@echo "make clean   stop, and delete the image too. The database in db/ stays."
@@ -21,6 +22,10 @@ build:
 
 test: build
 	podman run --rm --volume "$(CURDIR)/src:/app:ro" $(IMAGE) ruby test/security_test.rb
+
+# The sources are read-only, so RuboCop cannot write a cache
+lint: build
+	podman run --rm --volume "$(CURDIR)/src:/app:ro" $(IMAGE) bundle exec rubocop --cache false
 
 # Without --force-recreate, existing containers would keep their old image
 run: build
